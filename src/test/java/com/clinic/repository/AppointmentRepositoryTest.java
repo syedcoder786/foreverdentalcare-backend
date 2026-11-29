@@ -84,7 +84,7 @@ class AppointmentRepositoryTest {
 
     @Test
     void sameDoctorCannotHaveTwoActiveAppointmentsStartingTogether() {
-        appointmentRepository.saveAndFlush(appointment(dentist, TEN, LocalTime.of(10, 30), AppointmentStatus.PENDING));
+        appointmentRepository.saveAndFlush(appointment(dentist, TEN, LocalTime.of(10, 30), AppointmentStatus.CONFIRMED));
         assertThatThrownBy(() -> appointmentRepository.saveAndFlush(
                 appointment(dentist, TEN, LocalTime.of(10, 30), AppointmentStatus.CONFIRMED)))
                 .isInstanceOf(DataIntegrityViolationException.class);
@@ -92,8 +92,8 @@ class AppointmentRepositoryTest {
 
     @Test
     void differentDoctorsMayBookTheSameTime() {
-        appointmentRepository.saveAndFlush(appointment(dentist, TEN, LocalTime.of(10, 30), AppointmentStatus.PENDING));
-        Appointment second = appointmentRepository.saveAndFlush(appointment(other, TEN, LocalTime.of(10, 30), AppointmentStatus.PENDING));
+        appointmentRepository.saveAndFlush(appointment(dentist, TEN, LocalTime.of(10, 30), AppointmentStatus.CONFIRMED));
+        Appointment second = appointmentRepository.saveAndFlush(appointment(other, TEN, LocalTime.of(10, 30), AppointmentStatus.CONFIRMED));
         assertThat(second.getId()).isNotNull();
     }
 
@@ -114,16 +114,16 @@ class AppointmentRepositoryTest {
 
     @Test
     void cancelledAppointmentsDoNotBlockTheSlot() {
-        Appointment first = appointmentRepository.saveAndFlush(appointment(dentist, TEN, LocalTime.of(10, 30), AppointmentStatus.PENDING));
+        Appointment first = appointmentRepository.saveAndFlush(appointment(dentist, TEN, LocalTime.of(10, 30), AppointmentStatus.CONFIRMED));
         first.changeStatus(AppointmentStatus.CANCELLED);
         appointmentRepository.saveAndFlush(first);
-        Appointment rebooked = appointmentRepository.saveAndFlush(appointment(dentist, TEN, LocalTime.of(10, 30), AppointmentStatus.PENDING));
+        Appointment rebooked = appointmentRepository.saveAndFlush(appointment(dentist, TEN, LocalTime.of(10, 30), AppointmentStatus.CONFIRMED));
         assertThat(rebooked.getId()).isNotNull();
     }
 
     @Test
     void searchSpecificationMatchesNameAndPhone() {
-        appointmentRepository.saveAndFlush(appointment(dentist, TEN, LocalTime.of(10, 30), AppointmentStatus.PENDING));
+        appointmentRepository.saveAndFlush(appointment(dentist, TEN, LocalTime.of(10, 30), AppointmentStatus.CONFIRMED));
 
         var byName = appointmentRepository.findAll(Specification.allOf(AppointmentSpecifications.matchesSearch("ravi")), PageRequest.of(0, 10));
         var byPhone = appointmentRepository.findAll(Specification.allOf(AppointmentSpecifications.matchesSearch("90000 00001")), PageRequest.of(0, 10));
@@ -139,7 +139,7 @@ class AppointmentRepositoryTest {
         assertThatThrownBy(() -> jdbcTemplate.update("""
                 INSERT INTO appointments (patient_id, service_id, doctor_id, appointment_date, appointment_time, end_time,
                                           status, slot_active, version, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, 'PENDING', NULL, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                VALUES (?, ?, ?, ?, ?, ?, 'CONFIRMED', NULL, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                 """, patient.getId(), service.getId(), dentist.getId(), DAY, TEN, LocalTime.of(10, 30)))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
@@ -147,7 +147,7 @@ class AppointmentRepositoryTest {
     @Test
     void databaseRejectsEndBeforeStart() {
         assertThatThrownBy(() -> appointmentRepository.saveAndFlush(
-                appointment(dentist, TEN, LocalTime.of(9, 30), AppointmentStatus.PENDING)))
+                appointment(dentist, TEN, LocalTime.of(9, 30), AppointmentStatus.CONFIRMED)))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 }

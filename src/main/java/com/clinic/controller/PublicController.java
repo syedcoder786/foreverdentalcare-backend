@@ -6,6 +6,7 @@ import com.clinic.dto.CatalogDtos.SpecialtyResponse;
 import com.clinic.dto.ContentDtos.*;
 import com.clinic.dto.DoctorDtos.DoctorPublicResponse;
 import com.clinic.dto.DoctorDtos.ServiceRef;
+import com.clinic.dto.PaymentDtos.PublicPaymentConfig;
 import com.clinic.dto.request.AppointmentRequest;
 import com.clinic.dto.response.*;
 import com.clinic.dto.response.ScheduleDtos.DayAvailability;
@@ -42,6 +43,8 @@ public class PublicController {
     private final ContentService contentService;
     private final MediaContentService mediaService;
     private final AppointmentService appointmentService;
+    private final AppointmentPaymentService paymentService;
+    private final PaymentSettingsService paymentSettingsService;
     private final FileStorage fileStorage;
 
     // ---------- site & pages ----------
@@ -162,8 +165,23 @@ public class PublicController {
     public ResponseEntity<ApiResponse<BookingConfirmationResponse>> requestAppointment(
             @Valid @RequestBody AppointmentRequest request) {
         BookingConfirmationResponse result = appointmentService.requestAppointment(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(
-                "Your appointment request has been received. The clinic will contact you to confirm.", result));
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok("Your appointment is confirmed.", result));
+    }
+
+    // ---------- online payment ----------
+
+    /** Whether the booking page offers "Pay online". */
+    @GetMapping("/payments/config")
+    public ApiResponse<PublicPaymentConfig> paymentConfig() {
+        return ApiResponse.ok(new PublicPaymentConfig(paymentSettingsService.onlinePaymentReady()));
+    }
+
+    /** Razorpay webhook (payment.captured / order.paid), verified with the webhook secret. */
+    @PostMapping(value = "/payments/razorpay/webhook", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ApiResponse<Void> razorpayWebhook(@RequestBody String body,
+                                             @RequestHeader(value = "X-Razorpay-Signature", required = false) String signature) {
+        paymentService.handleWebhook(body, signature);
+        return ApiResponse.ok("ok", null);
     }
 
     // ---------- uploaded images ----------

@@ -306,7 +306,6 @@ class DoctorSchedulingIntegrationTest extends IntegrationTestBase {
         body.put("appointmentTime", "17:00");
         body.put("fullName", "Phone Patient");
         body.put("phone", "+919000000035");
-        body.put("initialStatus", "CONFIRMED");
         mockMvc.perform(asAdmin(post("/api/admin/appointments"), token).content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.status").value("CONFIRMED"))

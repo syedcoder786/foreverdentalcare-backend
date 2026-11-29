@@ -26,8 +26,7 @@ public final class AdminDtos {
             @NotBlank(message = "Phone number is required")
             @Pattern(regexp = ValidationPatterns.PHONE, message = "Please enter a valid phone number") String phone,
             @Email @Size(max = 150) String email,
-            @Size(max = 1000) String message,
-            AppointmentStatus initialStatus) {
+            @Size(max = 1000) String message) {
     }
 
     public record PatientSummary(Long id, String fullName, String phone, String email, Instant createdAt,

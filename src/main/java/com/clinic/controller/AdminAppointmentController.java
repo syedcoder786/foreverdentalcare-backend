@@ -42,7 +42,7 @@ public class AdminAppointmentController {
 
     /**
      * List appointments with optional filters.
-     * Example: GET /api/admin/appointments?search=john&status=PENDING&date=2026-12-01&page=0&size=20&sortBy=createdAt&sortDir=desc
+     * Example: GET /api/admin/appointments?search=john&status=CONFIRMED&date=2026-12-01&page=0&size=20&sortBy=createdAt&sortDir=desc
      * {@code date} filters a single day; {@code from}/{@code to} filter a range.
      */
     @GetMapping

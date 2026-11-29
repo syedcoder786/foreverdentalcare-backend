@@ -52,8 +52,10 @@ class AdminManagementIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void pendingCannotJumpToCompleted() throws Exception {
+    void cancelledCannotBeCompleted() throws Exception {
         Long id = createAppointment(nextWorkingDay(), "10:00");
+        mockMvc.perform(auth(patch("/api/admin/appointments/{id}/status", id)).content(body(Map.of("status", "CANCELLED"))))
+                .andExpect(status().isOk());
         mockMvc.perform(auth(patch("/api/admin/appointments/{id}/status", id)).content(body(Map.of("status", "COMPLETED"))))
                 .andExpect(status().isUnprocessableEntity());
     }
@@ -105,13 +107,13 @@ class AdminManagementIntegrationTest extends IntegrationTestBase {
         mockMvc.perform(auth(get("/api/admin/appointments")).param("search", "95555"))
                 .andExpect(jsonPath("$.data.totalElements").value(1));
 
-        mockMvc.perform(auth(get("/api/admin/appointments")).param("status", "PENDING").param("date", day.toString())
+        mockMvc.perform(auth(get("/api/admin/appointments")).param("status", "CONFIRMED").param("date", day.toString())
                         .param("size", "1").param("page", "0"))
                 .andExpect(jsonPath("$.data.totalElements").value(2))
                 .andExpect(jsonPath("$.data.content.length()").value(1))
                 .andExpect(jsonPath("$.data.totalPages").value(2));
 
-        mockMvc.perform(auth(get("/api/admin/appointments")).param("status", "CONFIRMED"))
+        mockMvc.perform(auth(get("/api/admin/appointments")).param("status", "COMPLETED"))
                 .andExpect(jsonPath("$.data.totalElements").value(0));
     }
 
@@ -129,8 +131,8 @@ class AdminManagementIntegrationTest extends IntegrationTestBase {
         mockMvc.perform(auth(get("/api/admin/dashboard")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalAppointments").value(2))
-                .andExpect(jsonPath("$.data.pendingAppointments").value(1))
-                .andExpect(jsonPath("$.data.confirmedAppointments").value(1));
+                .andExpect(jsonPath("$.data.pendingAppointments").value(0))
+                .andExpect(jsonPath("$.data.confirmedAppointments").value(2));
     }
 
     @Test

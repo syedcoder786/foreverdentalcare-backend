@@ -46,7 +46,7 @@ class PublicBookingIntegrationTest extends IntegrationTestBase {
         assertThat(result.getResponse().getStatus()).isEqualTo(201);
         JsonNode body = json(result);
         assertThat(body.path("success").asBoolean()).isTrue();
-        assertThat(body.path("data").path("status").asText()).isEqualTo("PENDING");
+        assertThat(body.path("data").path("status").asText()).isEqualTo("CONFIRMED");
         assertThat(body.path("data").path("appointmentTime").asText()).isEqualTo("10:00");
         // Public response must not echo patient personal data.
         assertThat(body.path("data").has("patient")).isFalse();

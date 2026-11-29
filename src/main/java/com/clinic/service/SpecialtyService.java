@@ -16,6 +16,8 @@ import com.clinic.util.Slugs;
 import com.clinic.util.ValidationPatterns;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import com.clinic.config.CacheConfig;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -33,6 +35,7 @@ public class SpecialtyService {
     private final ServiceMapper serviceMapper;
     private final AuditService audit;
 
+    @Cacheable(cacheNames = CacheConfig.PUBLIC, key = "'specialties'")
     @Transactional(readOnly = true)
     public List<SpecialtyResponse> listPublic() {
         List<Doctor> doctors = doctorRepository.findAllByActiveTrueOrderByDisplayOrderAscFullNameAsc();
@@ -48,6 +51,7 @@ public class SpecialtyService {
         return repository.findAllByOrderByDisplayOrderAscNameAsc().stream().map(s -> toResponse(s, doctors)).toList();
     }
 
+    @Cacheable(cacheNames = CacheConfig.PUBLIC, key = "{'specialty', #slug}")
     @Transactional(readOnly = true)
     public SpecialtyDetail getPublicBySlug(String slug) {
         Specialty specialty = repository.findBySlug(slug).filter(Specialty::isActive)

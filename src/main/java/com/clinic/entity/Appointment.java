@@ -1,6 +1,8 @@
 package com.clinic.entity;
 
 import com.clinic.enums.AppointmentStatus;
+import com.clinic.enums.PaymentMethod;
+import com.clinic.enums.PaymentStatus;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -51,7 +53,7 @@ public class Appointment {
     @Enumerated(EnumType.STRING)
     @Setter(AccessLevel.NONE)
     @Column(nullable = false, length = 20)
-    private AppointmentStatus status = AppointmentStatus.PENDING;
+    private AppointmentStatus status = AppointmentStatus.CONFIRMED;
 
     @Column(length = 1000)
     private String message;
@@ -75,6 +77,32 @@ public class Appointment {
     /** Booked by the patient on the website (only these can carry the first-visit discount). */
     @Column(name = "online_booking", nullable = false)
     private boolean onlineBooking;
+
+    /** ONLINE: consultation fee paid on the website (offers apply). AT_CLINIC: everything paid at the visit. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_method", nullable = false, length = 20)
+    private PaymentMethod paymentMethod = PaymentMethod.AT_CLINIC;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_status", nullable = false, length = 20)
+    private PaymentStatus paymentStatus = PaymentStatus.UNPAID;
+
+    /** Amount charged online (consultation fee after the first-visit discount). */
+    @Column(name = "amount_paid", precision = 10, scale = 2)
+    private BigDecimal amountPaid;
+
+    @Column(name = "razorpay_order_id", length = 64)
+    private String razorpayOrderId;
+
+    @Column(name = "razorpay_payment_id", length = 64)
+    private String razorpayPaymentId;
+
+    @Column(name = "paid_at")
+    private Instant paidAt;
+
+    /** While PAYMENT_PENDING: when the held slot is released if the payment hasn't been completed. */
+    @Column(name = "payment_expires_at")
+    private Instant paymentExpiresAt;
 
     /**
      * TRUE while the appointment occupies its slot, NULL when cancelled. Backed by the unique
@@ -100,6 +128,15 @@ public class Appointment {
             return null;
         }
         return discounted(consultationFee, firstVisitDiscountPercent).add(discounted(treatmentFee, treatmentDiscountPercent));
+    }
+
+    /** Consultation fee after the first-visit discount: what an online payment charges. Zero when there's no fee. */
+    public BigDecimal consultationPayable() {
+        return discounted(consultationFee, firstVisitDiscountPercent);
+    }
+
+    public boolean isPaidOnline() {
+        return paymentStatus == PaymentStatus.PAID;
     }
 
     /** Fee after a percent discount, rounded to the whole rupee (same rounding as the website). */

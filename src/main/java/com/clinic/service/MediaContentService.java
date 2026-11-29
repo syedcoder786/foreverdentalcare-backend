@@ -11,6 +11,8 @@ import com.clinic.repository.TestimonialRepository;
 import com.clinic.util.ValidationPatterns;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import com.clinic.config.CacheConfig;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -28,6 +30,7 @@ public class MediaContentService {
     // ---------- testimonials ----------
 
     /** Public: only published testimonials with recorded patient consent. */
+    @Cacheable(cacheNames = CacheConfig.PUBLIC, key = "'testimonials'")
     @Transactional(readOnly = true)
     public List<TestimonialResponse> publishedTestimonials() {
         return testimonialRepository.findAllByPublishedTrueAndConsentConfirmedTrueOrderByDisplayOrderAscIdAsc().stream()
@@ -69,6 +72,7 @@ public class MediaContentService {
 
     // ---------- gallery ----------
 
+    @Cacheable(cacheNames = CacheConfig.PUBLIC, key = "'gallery'")
     @Transactional(readOnly = true)
     public List<GalleryResponse> publicGallery() {
         return galleryRepository.findAllByActiveTrueOrderByDisplayOrderAscIdAsc().stream().map(mapper::toResponse).toList();

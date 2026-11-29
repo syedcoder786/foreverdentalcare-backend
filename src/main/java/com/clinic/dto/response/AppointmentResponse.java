@@ -1,6 +1,8 @@
 package com.clinic.dto.response;
 
 import com.clinic.enums.AppointmentStatus;
+import com.clinic.enums.PaymentMethod;
+import com.clinic.enums.PaymentStatus;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -33,7 +35,14 @@ public record AppointmentResponse(
         Integer treatmentDiscountPercent,
         /** Total after both discounts. */
         BigDecimal finalFee,
-        boolean onlineBooking
+        boolean onlineBooking,
+        PaymentMethod paymentMethod,
+        PaymentStatus paymentStatus,
+        BigDecimal amountPaid,
+        String razorpayPaymentId,
+        Instant paidAt,
+        /** While PAYMENT_PENDING: when the held slot is released. */
+        Instant paymentExpiresAt
 ) {
     public record PatientSummary(Long id, String fullName, String phone, String email) {
     }

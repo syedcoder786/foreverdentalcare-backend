@@ -12,6 +12,8 @@ import com.clinic.entity.DentalService;
 import com.clinic.entity.Doctor;
 import com.clinic.entity.Patient;
 import com.clinic.enums.AppointmentStatus;
+import com.clinic.enums.PaymentMethod;
+import com.clinic.enums.PaymentStatus;
 import com.clinic.exception.AuthenticationFailedException;
 import com.clinic.exception.BusinessException;
 import com.clinic.exception.InvalidStatusTransitionException;
@@ -31,6 +33,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
@@ -64,28 +67,45 @@ public class AppointmentService {
     private final AuditService audit;
     private final ApplicationEventPublisher events;
     private final FirstVisitOfferService firstVisitOffer;
+    private final PaymentSettingsService paymentSettings;
+    private final AppointmentPaymentService payments;
 
-    /** Public booking. New appointments always start as PENDING and must be confirmed by the clinic. */
+    /**
+     * Guest booking (no account). Confirmed at once when the slot is free; paid at the clinic, so offers apply only
+     * while online payment is not available (see {@link #book}).
+     */
     @Transactional
     public BookingConfirmationResponse requestAppointment(AppointmentRequest r) {
         Appointment saved = book(r.doctorId(), r.serviceId(), r.appointmentDate(), r.appointmentTime(),
-                r.fullName(), r.phone(), r.email(), r.message(), AppointmentStatus.PENDING, true);
-        log.info("Appointment request {} created for doctor {} on {} {}", saved.getId(), saved.getDoctor().getId(),
+                r.fullName(), r.phone(), r.email(), r.message(), true, PaymentMethod.AT_CLINIC);
+        log.info("Appointment {} booked for doctor {} on {} {}", saved.getId(), saved.getDoctor().getId(),
                 saved.getAppointmentDate(), saved.getAppointmentTime());
-        events.publishEvent(new AppointmentMessageEvent(saved.getId(), TemplatePurpose.APPOINTMENT_RECEIVED));
-        return mapper.toConfirmation(saved);
+        return afterBooking(saved);
     }
 
-    /** Booking by a signed-in patient (verified mobile number). Name, phone and email come from their profile. */
+    /**
+     * Booking by a signed-in patient (verified mobile number). Name, phone and email come from their profile.
+     * Pay at clinic: confirmed at once. Pay online: the slot is held as PAYMENT_PENDING and the response carries the
+     * Razorpay checkout; it is confirmed once the payment is verified.
+     */
     @Transactional
     public BookingConfirmationResponse requestForPatient(Long patientId, PatientDtos.PatientBookingRequest r) {
         Patient patient = patientRepository.findById(patientId)
                 .orElseThrow(() -> new AuthenticationFailedException("Please sign in again."));
+        PaymentMethod method = r.paymentMethod() == null ? PaymentMethod.AT_CLINIC : r.paymentMethod();
         Appointment saved = book(r.doctorId(), r.serviceId(), r.appointmentDate(), r.appointmentTime(),
-                patient.getFullName(), patient.getPhone(), patient.getEmail(), r.message(), AppointmentStatus.PENDING, true);
-        log.info("Appointment request {} created by patient {} for doctor {} on {} {}", saved.getId(), patientId,
-                saved.getDoctor().getId(), saved.getAppointmentDate(), saved.getAppointmentTime());
-        events.publishEvent(new AppointmentMessageEvent(saved.getId(), TemplatePurpose.APPOINTMENT_RECEIVED));
+                patient.getFullName(), patient.getPhone(), patient.getEmail(), r.message(), true, method);
+        log.info("Appointment {} booked by patient {} for doctor {} on {} {} ({}, {})", saved.getId(), patientId,
+                saved.getDoctor().getId(), saved.getAppointmentDate(), saved.getAppointmentTime(),
+                saved.getPaymentMethod(), saved.getStatus());
+        return afterBooking(saved);
+    }
+
+    private BookingConfirmationResponse afterBooking(Appointment saved) {
+        if (saved.getStatus() == AppointmentStatus.PAYMENT_PENDING) {
+            return mapper.toConfirmation(saved, payments.openCheckout(saved));
+        }
+        events.publishEvent(new AppointmentMessageEvent(saved.getId(), TemplatePurpose.APPOINTMENT_CONFIRMED));
         return mapper.toConfirmation(saved);
     }
 
@@ -97,28 +117,36 @@ public class AppointmentService {
                         a.getId(), a.getStatus(), a.getService().getName(), a.getDoctor().getFullName(),
                         a.getDoctor().getSlug(), a.getAppointmentDate(), a.getAppointmentTime(), a.getEndTime(),
                         a.getMessage(), a.getCreatedAt(), a.getConsultationFee(), a.getFirstVisitDiscountPercent(),
-                        a.getTreatmentFee(), a.getTreatmentDiscountPercent(), a.finalFee()))
+                        a.getTreatmentFee(), a.getTreatmentDiscountPercent(), a.finalFee(),
+                        a.getPaymentMethod(), a.getPaymentStatus(), a.getAmountPaid(), a.getPaymentExpiresAt()))
                 .toList();
     }
 
-    /** Appointment entered by clinic staff (e.g. phone booking). Same rules; may start as CONFIRMED. */
+    /** Appointment entered by clinic staff (e.g. phone booking). Same slot rules; confirmed at once, paid at the clinic. */
     @Transactional
     public AppointmentResponse createByAdmin(AdminAppointmentRequest r) {
-        AppointmentStatus initial = r.initialStatus() == null ? AppointmentStatus.PENDING : r.initialStatus();
-        if (initial != AppointmentStatus.PENDING && initial != AppointmentStatus.CONFIRMED) {
-            throw new BusinessException("initialStatus", "New appointments can only be PENDING or CONFIRMED");
-        }
         Appointment saved = book(r.doctorId(), r.serviceId(), r.appointmentDate(), r.appointmentTime(),
-                r.fullName(), r.phone(), r.email(), r.message(), initial, false);
+                r.fullName(), r.phone(), r.email(), r.message(), false, PaymentMethod.AT_CLINIC);
         audit.record("CREATE", "Appointment", saved.getId(), "Manual booking with " + saved.getDoctor().getFullName()
                 + " on " + saved.getAppointmentDate() + " " + saved.getAppointmentTime());
-        events.publishEvent(new AppointmentMessageEvent(saved.getId(),
-                initial == AppointmentStatus.CONFIRMED ? TemplatePurpose.APPOINTMENT_CONFIRMED : TemplatePurpose.APPOINTMENT_RECEIVED));
+        events.publishEvent(new AppointmentMessageEvent(saved.getId(), TemplatePurpose.APPOINTMENT_CONFIRMED));
         return mapper.toResponse(saved);
     }
 
+    /**
+     * Creates the appointment (the slot is checked under the doctor's lock).
+     * <p>
+     * Offers (first-visit discount, treatment offer) need the consultation fee to be paid online. While online
+     * payment can't be used for a booking (switched off in settings, or the doctor has no consultation fee) they apply
+     * as before, since there is nothing to pay online.
+     * <ul>
+     *   <li>ONLINE with an amount to pay: PAYMENT_PENDING, slot held until the payment is verified or the hold ends.</li>
+     *   <li>ONLINE with nothing to pay (e.g. 100% first-visit discount): CONFIRMED.</li>
+     *   <li>AT_CLINIC: CONFIRMED, no offers.</li>
+     * </ul>
+     */
     private Appointment book(Long doctorId, Long serviceId, LocalDate date, LocalTime time, String fullName,
-                             String phone, String email, String message, AppointmentStatus status, boolean online) {
+                             String phone, String email, String message, boolean online, PaymentMethod requested) {
         DentalService service = serviceRepository.findById(serviceId)
                 .filter(s -> s.isActive() && s.getSpecialty().isActive())
                 .orElseThrow(() -> new BusinessException("serviceId", "Selected treatment is not available"));
@@ -144,11 +172,31 @@ public class AppointmentService {
         // Consultation (doctor) and treatment fees are kept apart: each has its own discount.
         appointment.setConsultationFee(doctor.getConsultationFee());
         appointment.setTreatmentFee(service.getConsultationFee());
-        appointment.setTreatmentDiscountPercent(service.offerPercentFor(date));
         appointment.setOnlineBooking(online);
-        appointment.changeStatus(status);
-        firstVisitOffer.applyOnBooking(appointment);
+
+        boolean onlineAvailable = paymentSettings.onlinePaymentReady() && hasFee(doctor.getConsultationFee());
+        boolean payOnline = online && onlineAvailable && requested == PaymentMethod.ONLINE;
+        if (payOnline || !onlineAvailable) {
+            appointment.setTreatmentDiscountPercent(service.offerPercentFor(date));
+            firstVisitOffer.applyOnBooking(appointment);
+        }
+        appointment.setPaymentMethod(payOnline ? PaymentMethod.ONLINE : PaymentMethod.AT_CLINIC);
+        if (payOnline && appointment.consultationPayable().signum() > 0) {
+            appointment.changeStatus(AppointmentStatus.PAYMENT_PENDING);
+            appointment.setPaymentExpiresAt(AppointmentPaymentService.holdUntil());
+        } else {
+            if (payOnline) {
+                // Fully discounted: nothing to charge.
+                appointment.setPaymentStatus(PaymentStatus.PAID);
+                appointment.setAmountPaid(BigDecimal.ZERO);
+            }
+            appointment.changeStatus(AppointmentStatus.CONFIRMED);
+        }
         return saveGuardingSlot(appointment);
+    }
+
+    private static boolean hasFee(BigDecimal fee) {
+        return fee != null && fee.signum() > 0;
     }
 
     /** Backwards compatibility: a booking without doctorId is accepted only when exactly one active doctor offers it. */
@@ -192,12 +240,14 @@ public class AppointmentService {
             throw new InvalidStatusTransitionException(current, target);
         }
         appointment.changeStatus(target);
-        firstVisitOffer.onStatusChanged(appointment, target);
+        if (current == AppointmentStatus.PAYMENT_PENDING) {
+            appointment.setPaymentExpiresAt(null);
+        }
         Appointment saved = appointmentRepository.saveAndFlush(appointment);
-        audit.record("STATUS", "Appointment", id, current + " -> " + target);
-        if (target == AppointmentStatus.CONFIRMED) {
-            events.publishEvent(new AppointmentMessageEvent(id, TemplatePurpose.APPOINTMENT_CONFIRMED));
-        } else if (target == AppointmentStatus.CANCELLED) {
+        audit.record("STATUS", "Appointment", id, current + " -> " + target
+                + (target == AppointmentStatus.CANCELLED && saved.isPaidOnline() ? " (paid online: refund from Razorpay if due)" : ""));
+        // An unpaid hold was never confirmed to the patient, so cancelling it sends nothing.
+        if (target == AppointmentStatus.CANCELLED && current == AppointmentStatus.CONFIRMED) {
             events.publishEvent(new AppointmentMessageEvent(id, TemplatePurpose.APPOINTMENT_CANCELLED));
         }
         return mapper.toResponse(saved);
@@ -209,7 +259,7 @@ public class AppointmentService {
         Appointment appointment = load(id);
         if (!appointment.getStatus().isReschedulable()) {
             throw new BusinessException("status",
-                    "Only pending or confirmed appointments can be rescheduled (current: " + appointment.getStatus() + ")");
+                    "Only confirmed appointments can be rescheduled (current: " + appointment.getStatus() + ")");
         }
         if (appointment.getAppointmentDate().equals(request.appointmentDate())
                 && appointment.getAppointmentTime().equals(request.appointmentTime())) {
@@ -220,8 +270,10 @@ public class AppointmentService {
         LocalTime end = scheduleEngine.requireBookable(doctor, request.appointmentDate(), request.appointmentTime(),
                 appointment.getService().getEstimatedDuration(), appointment.getId());
         String previous = appointment.getAppointmentDate() + " " + appointment.getAppointmentTime();
-        // A discount already given is honoured; moving into a running offer's dates earns it.
-        if (appointment.getTreatmentDiscountPercent() == null && appointment.getTreatmentFee() != null) {
+        // A discount already given is honoured; moving into a running offer's dates earns it (when offers apply).
+        boolean offersAllowed = appointment.getPaymentMethod() == PaymentMethod.ONLINE
+                || !paymentSettings.onlinePaymentReady() || !hasFee(appointment.getConsultationFee());
+        if (appointment.getTreatmentDiscountPercent() == null && offersAllowed) {
             appointment.setTreatmentDiscountPercent(appointment.getService().offerPercentFor(request.appointmentDate()));
         }
         appointment.setAppointmentDate(request.appointmentDate());

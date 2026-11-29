@@ -50,7 +50,7 @@ public class DashboardService {
         }
         List<DoctorStats> byDoctor = counts.entrySet().stream().map(e -> {
             long[] c = e.getValue();
-            long pending = c[AppointmentStatus.PENDING.ordinal()];
+            long pending = c[AppointmentStatus.PAYMENT_PENDING.ordinal()];
             long confirmed = c[AppointmentStatus.CONFIRMED.ordinal()];
             long cancelled = c[AppointmentStatus.CANCELLED.ordinal()];
             long completed = c[AppointmentStatus.COMPLETED.ordinal()];
@@ -61,7 +61,7 @@ public class DashboardService {
 
         return new DashboardResponse(
                 appointmentRepository.count(),
-                appointmentRepository.countByStatus(AppointmentStatus.PENDING),
+                appointmentRepository.countByStatus(AppointmentStatus.PAYMENT_PENDING),
                 appointmentRepository.countByStatus(AppointmentStatus.CONFIRMED),
                 appointmentRepository.countByStatus(AppointmentStatus.COMPLETED),
                 appointmentRepository.countByStatus(AppointmentStatus.CANCELLED),

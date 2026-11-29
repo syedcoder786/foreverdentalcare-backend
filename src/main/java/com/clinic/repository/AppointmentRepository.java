@@ -11,7 +11,10 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import java.math.BigDecimal;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
+
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Collection;
@@ -46,11 +49,11 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
             """)
     List<Appointment> findActiveForDoctorOnDate(@Param("doctorId") Long doctorId, @Param("date") LocalDate date);
 
-    /** Pending/confirmed appointments of one doctor from a date onwards, in one query (schedule-change checks). */
+    /** Upcoming (awaiting payment / confirmed) appointments of one doctor from a date onwards (schedule-change checks). */
     @Query("""
             select a from Appointment a
             where a.doctor.id = :doctorId and a.appointmentDate >= :from
-              and a.status in (com.clinic.enums.AppointmentStatus.PENDING, com.clinic.enums.AppointmentStatus.CONFIRMED)
+              and a.status in (com.clinic.enums.AppointmentStatus.PAYMENT_PENDING, com.clinic.enums.AppointmentStatus.CONFIRMED)
             order by a.appointmentDate, a.appointmentTime
             """)
     List<Appointment> findUpcomingForDoctor(@Param("doctorId") Long doctorId, @Param("from") LocalDate from);
@@ -82,12 +85,25 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
     Optional<Appointment> findFirstByPatientIdAndStatusInAndFirstVisitDiscountPercentIsNotNullAndIdNot(
             Long patientId, Collection<AppointmentStatus> statuses, long excludeId);
 
-    /**
-     * Earliest pending online booking of the patient that has a fee but no discount (receives it when the holder is
-     * cancelled).
-     */
-    Optional<Appointment> findFirstByPatientIdAndStatusAndOnlineBookingTrueAndConsultationFeeGreaterThanAndFirstVisitDiscountPercentIsNullAndIdNotOrderByAppointmentDateAscAppointmentTimeAsc(
-            Long patientId, AppointmentStatus status, BigDecimal minFee, long excludeId);
+    /** Row-locked read (payment confirmation / expiry). Callers lock the doctor first, then the appointment. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Appointment a where a.id = :id")
+    Optional<Appointment> findByIdForUpdate(@Param("id") Long id);
+
+    @Query("select a.id from Appointment a where a.razorpayOrderId = :orderId")
+    Optional<Long> findIdByRazorpayOrderId(@Param("orderId") String orderId);
+
+    @Query("select a.doctor.id from Appointment a where a.id = :id")
+    Optional<Long> findDoctorIdById(@Param("id") Long id);
+
+    boolean existsByIdAndPatientId(Long id, Long patientId);
+
+    /** Online-payment holds whose time ran out. */
+    @Query("""
+            select a.id from Appointment a
+            where a.status = com.clinic.enums.AppointmentStatus.PAYMENT_PENDING and a.paymentExpiresAt < :now
+            """)
+    List<Long> findExpiredPaymentHolds(@Param("now") Instant now);
 
     boolean existsByServiceId(Long serviceId);
 

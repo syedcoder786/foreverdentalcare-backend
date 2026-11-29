@@ -36,7 +36,6 @@ import java.util.Map;
 public class WhatsAppTemplateService {
 
     private static final Map<TemplatePurpose, String> LABELS = Map.of(
-            TemplatePurpose.APPOINTMENT_RECEIVED, "Appointment received",
             TemplatePurpose.APPOINTMENT_CONFIRMED, "Appointment confirmed",
             TemplatePurpose.APPOINTMENT_CANCELLED, "Appointment cancelled",
             TemplatePurpose.APPOINTMENT_RESCHEDULED, "Appointment rescheduled");

@@ -18,6 +18,8 @@ import com.clinic.repository.SpecialtyRepository;
 import com.clinic.util.Slugs;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import com.clinic.config.CacheConfig;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -44,6 +46,7 @@ public class DentalServiceCatalogService {
     private final Clock clinicClock;
 
     /** Public catalogue: active services in active specialties that at least one active doctor offers. */
+    @Cacheable(cacheNames = CacheConfig.PUBLIC, key = "{'services', #specialtyId, #doctorId}")
     @Transactional(readOnly = true)
     public List<ServiceResponse> listActive(Long specialtyId, Long doctorId) {
         return repository.findAllByActiveTrueOrderByDisplayOrderAscNameAsc().stream()
@@ -54,6 +57,7 @@ public class DentalServiceCatalogService {
                 .toList();
     }
 
+    @Cacheable(cacheNames = CacheConfig.PUBLIC, key = "{'service', #slug}")
     @Transactional(readOnly = true)
     public ServiceDetail getPublicBySlug(String slug) {
         DentalService s = repository.findBySlug(slug)
@@ -163,8 +167,8 @@ public class DentalServiceCatalogService {
     }
 
     /**
-     * Offer rules: percent, start and end come together; end on or after start; the treatment needs a fee to take a
-     * percentage of. A new or changed offer may not end in the past, but an existing (possibly already ended) offer
+     * Offer rules: percent, start and end come together; end on or after start. The treatment fee is optional (the
+     * percentage can be advertised on its own and applied at the clinic). A new or changed offer may not end in the past, but an existing (possibly already ended) offer
      * can be saved unchanged so unrelated edits keep working. Bookings already made keep the discount they were given.
      */
     private void validateOffer(ServiceRequest r, DentalService existing) {
@@ -183,9 +187,6 @@ public class DentalServiceCatalogService {
         }
         if (r.offerEndDate().isBefore(r.offerStartDate())) {
             throw new BusinessException("offerEndDate", "The offer must end on or after its start date");
-        }
-        if (r.consultationFee() == null || r.consultationFee().signum() <= 0) {
-            throw new BusinessException("consultationFee", "Set a fee for this treatment to give a percentage off");
         }
         boolean unchanged = existing != null && existing.hasOffer()
                 && Objects.equals(existing.getOfferDiscountPercent(), percent)

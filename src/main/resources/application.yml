@@ -15,6 +15,22 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+    properties:
+      hibernate:
+        # Lazy collections (doctor -> specialties/services, service -> doctors) load in batches of up to 50 parents
+        # with one IN query, instead of one query per row (N+1) when listing doctors / treatments.
+        default_batch_fetch_size: 50
+        # Group multi-row inserts/updates into JDBC batches.
+        jdbc.batch_size: 50
+        order_inserts: true
+        order_updates: true
+  # Public website content is cached in memory (see config/CacheConfig). Admin edits clear it immediately;
+  # the TTL is only a safety net.
+  cache:
+    type: caffeine
+    cache-names: public
+    caffeine:
+      spec: maximumSize=1000,expireAfterWrite=10m
     # Note: do NOT set hibernate.jdbc.time_zone - it would also shift LocalDate/LocalTime wall-clock values.
     # Instants (createdAt/updatedAt) are always normalised to UTC by Hibernate 6.
   flyway:
@@ -33,6 +49,11 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  # Gzip JSON responses (catalogue / page payloads shrink ~70-80%).
+  compression:
+    enabled: true
+    mime-types: application/json,application/problem+json,text/html,text/plain,text/css,application/javascript,image/svg+xml
+    min-response-size: 1024
   forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
   error:
     include-stacktrace: never

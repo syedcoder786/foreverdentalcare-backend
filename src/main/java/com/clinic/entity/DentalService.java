@@ -101,9 +101,12 @@ public class DentalService {
         return offerDiscountPercent != null && offerStartDate != null && offerEndDate != null;
     }
 
-    /** Percent off for an appointment on {@code date}, or null when no offer covers that date or there is no fee. */
+    /**
+     * Percent off for an appointment on {@code date}, or null when no offer covers that date. The treatment fee is
+     * optional: without one the percent is still recorded and applied at the clinic once the fee is known.
+     */
     public Integer offerPercentFor(java.time.LocalDate date) {
-        if (!hasOffer() || consultationFee == null || consultationFee.signum() <= 0) {
+        if (!hasOffer()) {
             return null;
         }
         return date.isBefore(offerStartDate) || date.isAfter(offerEndDate) ? null : offerDiscountPercent;

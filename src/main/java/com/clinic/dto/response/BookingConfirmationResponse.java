@@ -1,6 +1,9 @@
 package com.clinic.dto.response;
 
+import com.clinic.dto.PaymentDtos.PaymentCheckout;
 import com.clinic.enums.AppointmentStatus;
+import com.clinic.enums.PaymentMethod;
+import com.clinic.enums.PaymentStatus;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -19,6 +22,13 @@ public record BookingConfirmationResponse(
         Integer firstVisitDiscountPercent,
         BigDecimal treatmentFee,
         Integer treatmentDiscountPercent,
-        BigDecimal finalFee
+        BigDecimal finalFee,
+        PaymentMethod paymentMethod,
+        PaymentStatus paymentStatus,
+        /** Amount paid online (consultation fee after the first-visit discount). */
+        BigDecimal amountPaid,
+        String razorpayPaymentId,
+        /** Set while the booking is PAYMENT_PENDING: open Razorpay Checkout with it. */
+        PaymentCheckout checkout
 ) {
 }

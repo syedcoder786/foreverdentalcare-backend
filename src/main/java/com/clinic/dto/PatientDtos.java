@@ -1,6 +1,8 @@
 package com.clinic.dto;
 
 import com.clinic.enums.AppointmentStatus;
+import com.clinic.enums.PaymentMethod;
+import com.clinic.enums.PaymentStatus;
 import jakarta.validation.constraints.*;
 
 import java.math.BigDecimal;
@@ -77,7 +79,9 @@ public final class PatientDtos {
             @NotNull(message = "Preferred date is required") LocalDate appointmentDate,
             @NotNull(message = "Preferred time is required") LocalTime appointmentTime,
             @Size(max = 1000, message = "Message must be at most 1000 characters") String message,
-            @AssertTrue(message = "Consent is required to process your appointment request") boolean consent
+            @AssertTrue(message = "Consent is required to process your appointment request") boolean consent,
+            /** ONLINE: pay the consultation fee now and get the offers. AT_CLINIC (default): pay at the visit, no offers. */
+            PaymentMethod paymentMethod
     ) {
     }
 
@@ -97,7 +101,12 @@ public final class PatientDtos {
             Integer firstVisitDiscountPercent,
             BigDecimal treatmentFee,
             Integer treatmentDiscountPercent,
-            BigDecimal finalFee
+            BigDecimal finalFee,
+            PaymentMethod paymentMethod,
+            PaymentStatus paymentStatus,
+            BigDecimal amountPaid,
+            /** While PAYMENT_PENDING: when the held slot is released. */
+            Instant paymentExpiresAt
     ) {
     }
 }

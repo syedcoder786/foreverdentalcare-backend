@@ -1,5 +1,6 @@
 package com.clinic.mapper;
 
+import com.clinic.dto.PaymentDtos.PaymentCheckout;
 import com.clinic.dto.response.AppointmentResponse;
 import com.clinic.dto.response.BookingConfirmationResponse;
 import com.clinic.entity.Appointment;
@@ -35,10 +36,20 @@ public class AppointmentMapper {
                 a.getTreatmentFee(),
                 a.getTreatmentDiscountPercent(),
                 a.finalFee(),
-                a.isOnlineBooking());
+                a.isOnlineBooking(),
+                a.getPaymentMethod(),
+                a.getPaymentStatus(),
+                a.getAmountPaid(),
+                a.getRazorpayPaymentId(),
+                a.getPaidAt(),
+                a.getPaymentExpiresAt());
     }
 
     public BookingConfirmationResponse toConfirmation(Appointment a) {
+        return toConfirmation(a, null);
+    }
+
+    public BookingConfirmationResponse toConfirmation(Appointment a, PaymentCheckout checkout) {
         return new BookingConfirmationResponse(
                 a.getId(),
                 a.getStatus(),
@@ -51,6 +62,11 @@ public class AppointmentMapper {
                 a.getFirstVisitDiscountPercent(),
                 a.getTreatmentFee(),
                 a.getTreatmentDiscountPercent(),
-                a.finalFee());
+                a.finalFee(),
+                a.getPaymentMethod(),
+                a.getPaymentStatus(),
+                a.getAmountPaid(),
+                a.getRazorpayPaymentId(),
+                checkout);
     }
 }

@@ -12,6 +12,8 @@ import com.clinic.util.Slugs;
 import com.clinic.util.ValidationPatterns;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import com.clinic.config.CacheConfig;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.DayOfWeek;
@@ -44,6 +46,7 @@ public class DoctorService {
 
     // ------------------------------------------------------------------ public
 
+    @Cacheable(cacheNames = CacheConfig.PUBLIC, key = "{'doctors', #specialtyId}")
     @Transactional(readOnly = true)
     public List<DoctorPublicResponse> listPublic(Long specialtyId) {
         return repository.findAllByActiveTrueOrderByDisplayOrderAscFullNameAsc().stream()
@@ -52,11 +55,13 @@ public class DoctorService {
                 .toList();
     }
 
+    @Cacheable(cacheNames = CacheConfig.PUBLIC, key = "{'doctor', #id}")
     @Transactional(readOnly = true)
     public DoctorPublicResponse getPublic(Long id) {
         return mapper.toPublic(loadActive(id));
     }
 
+    @Cacheable(cacheNames = CacheConfig.PUBLIC, key = "{'doctor-slug', #slug}")
     @Transactional(readOnly = true)
     public DoctorPublicResponse getPublicBySlug(String slug) {
         Doctor d = repository.findBySlug(slug).filter(Doctor::isActive)
@@ -65,6 +70,7 @@ public class DoctorService {
     }
 
     /** Only services assigned to this doctor (and active) are bookable with them. */
+    @Cacheable(cacheNames = CacheConfig.PUBLIC, key = "{'doctor-services', #doctorId, #specialtyId}")
     @Transactional(readOnly = true)
     public List<ServiceRef> publicServices(Long doctorId, Long specialtyId) {
         return mapper.toPublic(loadActive(doctorId)).services().stream()

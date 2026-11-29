@@ -14,6 +14,8 @@ import com.clinic.repository.WebsiteSectionRepository;
 import com.clinic.util.ValidationPatterns;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import com.clinic.config.CacheConfig;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
@@ -34,6 +36,7 @@ public class ContentService {
 
     // ---------- public ----------
 
+    @Cacheable(cacheNames = CacheConfig.PUBLIC, key = "'site'")
     @Transactional(readOnly = true)
     public SiteResponse site() {
         return new SiteResponse(settingsService.getSettingsResponse(),
@@ -41,6 +44,7 @@ public class ContentService {
     }
 
     /** Only active sections are returned publicly. */
+    @Cacheable(cacheNames = CacheConfig.PUBLIC, key = "{'page', #pageKey}")
     @Transactional(readOnly = true)
     public PageContent publicPage(String pageKey) {
         String key = requirePageKey(pageKey);
