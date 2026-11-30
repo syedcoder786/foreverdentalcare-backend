@@ -44,6 +44,10 @@ public class PaymentSettingsService {
         boolean keyChanged = keyId != null && !keyId.equals(s.getRazorpayKeyId());
         s.setRazorpayKeyId(keyId);
         String newSecret = ValidationPatterns.trimToNull(r.razorpayKeySecret());
+        if (keyChanged && newSecret == null && s.getRazorpayKeySecret() != null) {
+            // A secret only works with its own key id (and mode): keeping the old one gives 401 at checkout.
+            throw new BusinessException("razorpayKeySecret", "Enter the Key Secret that belongs to the new Key ID");
+        }
         if (newSecret != null) {
             s.setRazorpayKeySecret(newSecret);
         }

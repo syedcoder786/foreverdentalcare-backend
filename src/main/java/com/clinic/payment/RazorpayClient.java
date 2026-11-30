@@ -76,12 +76,13 @@ public class RazorpayClient {
                 .body(JsonNode.class));
     }
 
-    /** Checks the key id / secret by listing one order. */
+    /**
+     * Checks the keys by creating a Rs 1 order, the same call booking makes. Listing orders is not enough: it succeeds
+     * for live accounts that can't take payments yet (activation / KYC pending). An order is never charged by itself;
+     * unpaid it simply expires.
+     */
     public void checkCredentials(PaymentSettings s) {
-        call(() -> restClient.get().uri("/orders?count=1")
-                .header(HttpHeaders.AUTHORIZATION, basicAuth(s))
-                .retrieve()
-                .body(JsonNode.class));
+        createOrder(s, 100, "key_check", Map.of("purpose", "credential check"));
     }
 
     /** Checkout handler signature: HMAC-SHA256(order_id + "|" + payment_id, key_secret), hex. */
