@@ -28,6 +28,8 @@ public final class WhatsAppTemplateDtos {
             List<TemplateParam> bodyParams,
             List<TemplateParam> buttonParams,
             String headerMediaUrl,
+            /** Clinic number for messages sent to the clinic (e.g. Appointment received). */
+            String recipientPhone,
             Instant updatedAt
     ) {
     }
@@ -46,7 +48,9 @@ public final class WhatsAppTemplateDtos {
             @Size(max = 30) List<TemplateParam> bodyParams,
             @Size(max = 10) List<TemplateParam> buttonParams,
             @Size(max = 1000) @Pattern(regexp = "^$|^https://\\S+$", message = "Use a public https:// link")
-            String headerMediaUrl
+            String headerMediaUrl,
+            /** Clinic number for messages sent to the clinic; ignored for patient messages. */
+            @Size(max = 30) String recipientPhone
     ) {
     }
 

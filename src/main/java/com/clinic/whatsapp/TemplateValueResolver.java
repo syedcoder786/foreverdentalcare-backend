@@ -5,11 +5,15 @@ import com.clinic.entity.ClinicSettings;
 import com.clinic.entity.JsonValues.TemplateParam;
 import com.clinic.entity.Patient;
 import com.clinic.entity.WhatsAppTemplate;
+import com.clinic.enums.PaymentMethod;
+import com.clinic.enums.PaymentStatus;
 import com.clinic.enums.TemplateParamSource;
 import com.clinic.service.ClinicSettingsService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
+import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -27,23 +31,45 @@ public class TemplateValueResolver {
     private final ClinicSettingsService clinicSettingsService;
 
     /** The data available to a message. Appointment fields are null for marketing messages. */
-    public record MessageContext(String patientName, String serviceName, String doctorName,
-                                 LocalDate date, LocalTime time, Long reference) {
+    public record MessageContext(String patientName, String patientPhone, String serviceName, String doctorName,
+                                 LocalDate date, LocalTime time, Long reference,
+                                 String paymentMode, String paidOnline, String dueAtClinic) {
 
+        /**
+         * Pay at clinic: nothing paid online, the whole fee (after any discounts) is due at the clinic.
+         * Online: the amount charged on the website, and whatever of the fee is left for the visit.
+         */
         public static MessageContext of(Patient patient, Appointment a) {
-            return new MessageContext(patient.getFullName(), a.getService().getName(), a.getDoctor().getFullName(),
-                    a.getAppointmentDate(), a.getAppointmentTime(), a.getId());
+            boolean online = a.getPaymentMethod() == PaymentMethod.ONLINE;
+            // Money taken online is still shown after a refund (the cancelled message mentions refunds).
+            BigDecimal paid = !online || a.getPaymentStatus() == PaymentStatus.UNPAID || a.getAmountPaid() == null
+                    ? BigDecimal.ZERO : a.getAmountPaid();
+            BigDecimal total = a.finalFee();
+            String due = total == null
+                    ? "To be decided at your clinic"
+                    : rupees(a.isPaidOnline() ? total.subtract(paid).max(BigDecimal.ZERO) : total);
+            return new MessageContext(patient.getFullName(), patient.getPhone(), a.getService().getName(),
+                    a.getDoctor().getFullName(), a.getAppointmentDate(), a.getAppointmentTime(), a.getId(),
+                    online ? "Paid online" : "Pay at clinic", rupees(paid), due);
         }
 
         public static MessageContext of(Patient patient) {
-            return new MessageContext(patient.getFullName(), null, null, null, null, null);
+            return new MessageContext(patient.getFullName(), patient.getPhone(), null, null, null, null, null, null, null, null);
         }
 
         /** Example data for "Send test". */
         public static MessageContext sample() {
-            return new MessageContext("Rahul Sharma", "Dental check-up", "Dr. S. M. Akif",
-                    LocalDate.now().plusDays(1), LocalTime.of(10, 30), 1024L);
+            return new MessageContext("Rahul Sharma", "+919876543210", "Dental check-up", "Dr. S. M. Akif",
+                    LocalDate.now().plusDays(1), LocalTime.of(10, 30), 1024L, "Paid online", "₹200", "₹1,300");
         }
+    }
+
+    /** "₹1,300" / "₹1,00,000" (Indian digit grouping), with paise only when there are any. */
+    static String rupees(BigDecimal amount) {
+        NumberFormat f = NumberFormat.getNumberInstance(Locale.forLanguageTag("en-IN"));
+        f.setMinimumFractionDigits(0);
+        f.setMaximumFractionDigits(2);
+        return "₹" + f.format(amount);
     }
 
     public WhatsAppClient.TemplateValues resolve(WhatsAppTemplate template, MessageContext ctx) {
@@ -74,6 +100,10 @@ public class TemplateValueResolver {
             case APPOINTMENT_DATE -> ctx.date() == null ? null : DATE.format(ctx.date());
             case APPOINTMENT_TIME -> ctx.time() == null ? null : TIME.format(ctx.time());
             case BOOKING_REFERENCE -> ctx.reference() == null ? null : String.valueOf(ctx.reference());
+            case PAYMENT_MODE -> ctx.paymentMode();
+            case AMOUNT_PAID_ONLINE -> ctx.paidOnline();
+            case AMOUNT_DUE_AT_CLINIC -> ctx.dueAtClinic();
+            case PATIENT_PHONE -> ctx.patientPhone();
             case CLINIC_NAME -> clinic.getClinicName();
             case CLINIC_PHONE -> clinic.getPhone();
             case CLINIC_ADDRESS -> clinic.getAddress();

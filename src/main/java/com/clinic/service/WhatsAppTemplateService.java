@@ -37,8 +37,10 @@ public class WhatsAppTemplateService {
 
     private static final Map<TemplatePurpose, String> LABELS = Map.of(
             TemplatePurpose.APPOINTMENT_CONFIRMED, "Appointment confirmed",
+            TemplatePurpose.APPOINTMENT_RECEIVED, "Appointment received (to clinic)",
             TemplatePurpose.APPOINTMENT_CANCELLED, "Appointment cancelled",
-            TemplatePurpose.APPOINTMENT_RESCHEDULED, "Appointment rescheduled");
+            TemplatePurpose.APPOINTMENT_RESCHEDULED, "Appointment rescheduled",
+            TemplatePurpose.APPOINTMENT_COMPLETED, "Appointment completed");
 
     private final WhatsAppTemplateRepository repository;
     private final WhatsAppTemplateNameRepository nameRepository;
@@ -193,13 +195,30 @@ public class WhatsAppTemplateService {
         t.setBodyParams(clean(r.bodyParams(), t.getPurpose(), "bodyParams"));
         t.setButtonParams(clean(r.buttonParams(), t.getPurpose(), "buttonParams"));
         t.setHeaderMediaUrl(ValidationPatterns.trimToNull(r.headerMediaUrl()));
+        t.setRecipientPhone(recipientPhone(t.getPurpose(), r.recipientPhone()));
         if (r.enabled()) {
+            if (t.getPurpose().sentToClinic() && t.getRecipientPhone() == null) {
+                throw new BusinessException("recipientPhone", "Enter the WhatsApp number that should receive this message");
+            }
             if (t.getTemplateName() == null) {
                 throw new BusinessException("templateName", "Choose a template name before switching this message on");
             }
             checkAgainstMeta(t, requireConnection());
         }
         t.setEnabled(r.enabled());
+    }
+
+    /** Clinic-side messages keep their number in E.164; patient messages have none. */
+    private String recipientPhone(TemplatePurpose purpose, String raw) {
+        String phone = ValidationPatterns.trimToNull(raw);
+        if (!purpose.sentToClinic() || phone == null) {
+            return null;
+        }
+        try {
+            return PhoneNumbers.toE164(phone, settingsService.load().getDefaultCountryCode());
+        } catch (BusinessException ex) {
+            throw new BusinessException("recipientPhone", "Enter a valid WhatsApp number");
+        }
     }
 
     private static List<TemplateParam> clean(List<TemplateParam> params, TemplatePurpose purpose, String field) {
@@ -254,7 +273,7 @@ public class WhatsAppTemplateService {
     static WhatsAppTemplateResponse toResponse(WhatsAppTemplate t) {
         return new WhatsAppTemplateResponse(t.getId(), t.getPurpose(), t.getLabel(), t.isEnabled(), t.getTemplateName(),
                 t.getTemplateLanguage(), t.getHeaderParams(), t.getBodyParams(), t.getButtonParams(), t.getHeaderMediaUrl(),
-                t.getUpdatedAt());
+                t.getRecipientPhone(), t.getUpdatedAt());
     }
 
     private static MetaTemplateResponse toMeta(TemplateInfo i) {

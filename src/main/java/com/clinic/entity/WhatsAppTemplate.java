@@ -55,6 +55,10 @@ public class WhatsAppTemplate {
     @Column(name = "header_media_url", length = 1000)
     private String headerMediaUrl;
 
+    /** E.164 number that receives clinic-side messages (see {@link TemplatePurpose#sentToClinic()}). */
+    @Column(name = "recipient_phone", length = 20)
+    private String recipientPhone;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

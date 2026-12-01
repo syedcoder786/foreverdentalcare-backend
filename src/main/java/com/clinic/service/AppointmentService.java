@@ -250,6 +250,9 @@ public class AppointmentService {
         if (target == AppointmentStatus.CANCELLED && current == AppointmentStatus.CONFIRMED) {
             events.publishEvent(new AppointmentMessageEvent(id, TemplatePurpose.APPOINTMENT_CANCELLED));
         }
+        if (target == AppointmentStatus.COMPLETED) {
+            events.publishEvent(new AppointmentMessageEvent(id, TemplatePurpose.APPOINTMENT_COMPLETED));
+        }
         return mapper.toResponse(saved);
     }
 
