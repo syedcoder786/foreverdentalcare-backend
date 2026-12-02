@@ -113,7 +113,8 @@ public class WhatsAppClient {
         List<String> header = info.map(t -> repeat(code, t.headerParams())).orElse(List.of());
         TemplateValues values = new TemplateValues(header, null, repeat(code, bodyParams), repeat(code, buttonValues));
         List<ButtonInfo> buttons = info.map(TemplateInfo::buttons).orElse(List.of(new ButtonInfo(0, "OTP", "Copy code", true)));
-        post(settings, e164Phone, name, language, info.map(TemplateInfo::headerFormat).orElse(null), buttons, values);
+        String sendLanguage = info.map(TemplateInfo::language).orElse(language);
+        post(settings, e164Phone, name, sendLanguage, info.map(TemplateInfo::headerFormat).orElse(null), buttons, values);
         return info;
     }
 
@@ -134,17 +135,46 @@ public class WhatsAppClient {
             return cached.info();
         }
         List<TemplateInfo> matches = fetch(s, name);
-        List<String> languages = new ArrayList<>();
-        for (TemplateInfo t : matches) {
-            languages.add(t.language());
-            if (language.equals(t.language())) {
-                templateCache.put(key, new CachedTemplate(t, Instant.now()));
-                return t;
-            }
+        TemplateInfo chosen = pickLanguage(matches, language);
+        if (chosen != null) {
+            templateCache.put(key, new CachedTemplate(chosen, Instant.now()));
+            return chosen;
         }
+        List<String> languages = matches.stream().map(TemplateInfo::language).toList();
         throw new WhatsAppException(languages.isEmpty()
                 ? "There is no template named '" + name + "' in this WhatsApp Business Account. Create it in WhatsApp Manager or check the name."
                 : "Template '" + name + "' exists in " + String.join(", ", languages) + " but not in " + language + ". Change the language to one of those.");
+    }
+
+    /**
+     * Chooses the template version to use. Exact language first; otherwise one with the same base language
+     * (e.g. saved "en_US" but Meta has "en"); otherwise the only version if there is just one.
+     * The returned template carries Meta's real language code, which is what gets sent.
+     */
+    private static TemplateInfo pickLanguage(List<TemplateInfo> matches, String language) {
+        String wanted = language == null ? "" : language.trim();
+        for (TemplateInfo t : matches) {
+            if (wanted.equalsIgnoreCase(t.language())) {
+                return t;
+            }
+        }
+        String base = baseLanguage(wanted);
+        List<TemplateInfo> sameBase = matches.stream()
+                .filter(t -> !base.isEmpty() && base.equals(baseLanguage(t.language())))
+                .toList();
+        if (!sameBase.isEmpty()) {
+            // prefer the plain base code ("en") over another region ("en_GB")
+            return sameBase.stream().filter(t -> base.equalsIgnoreCase(t.language())).findFirst().orElse(sameBase.get(0));
+        }
+        return matches.size() == 1 ? matches.get(0) : null;
+    }
+
+    private static String baseLanguage(String code) {
+        if (code == null) {
+            return "";
+        }
+        int i = code.indexOf('_');
+        return (i < 0 ? code : code.substring(0, i)).trim().toLowerCase();
     }
 
     /** All templates in the WhatsApp Business Account (for the admin template picker). */
