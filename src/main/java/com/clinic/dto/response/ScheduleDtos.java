@@ -29,7 +29,9 @@ public final class ScheduleDtos {
             LocalTime breakEndTime,
             Integer slotDurationMinutes,
             Integer appointmentMinutes,
-            List<SlotView> slots) {
+            List<SlotView> slots,
+            /** true: slots can fill up (reserved or capped). false: bookings never change it, cache longer. */
+            boolean slotsLimited) {
     }
 
     /** Admin view of a slot, including why it is not available. */

@@ -23,8 +23,9 @@ import java.util.Optional;
  *   <li>Hours for a date = the doctor's special hours for that date, else that weekday's schedule (if active).</li>
  *   <li>Slots start every {@code slotDuration} minutes; an appointment occupies the service duration rounded up to whole
  *       slots, and must fit inside working hours without touching the break.</li>
- *   <li>A slot is unavailable if it is in the past, overlaps a blocked time (doctor or clinic-wide), or overlaps one of
- *       this doctor's non-cancelled appointments.</li>
+ *   <li>A slot is unavailable if it is in the past, overlaps a blocked time (doctor or clinic-wide), or is full.
+ *       Full depends on Admin -> Settings: reserved slots take one patient; shared slots take up to
+ *       maxBookingsPerSlot of this doctor's non-cancelled appointments (no limit when blank).</li>
  * </ul>
  */
 @Service
@@ -51,6 +52,18 @@ public class ScheduleEngine {
         public boolean open() {
             return hours.isPresent() && closedReason == null;
         }
+    }
+
+    /**
+     * Most patients one doctor may have in a slot (Admin -> Settings): 1 when booked slots are reserved, else the
+     * shared-slot cap. null = no limit, so bookings never change availability.
+     */
+    public Integer slotCapacity() {
+        return capacity(settingsService.getSettings());
+    }
+
+    private static Integer capacity(ClinicSettings s) {
+        return s.isReserveBookedSlots() ? Integer.valueOf(1) : s.getMaxBookingsPerSlot();
     }
 
     public LocalDate today() {
@@ -96,15 +109,28 @@ public class ScheduleEngine {
     }
 
     /**
-     * Evaluates a doctor's day for an appointment of the given service duration.
+     * Evaluates a doctor's day for an appointment of the given service duration. When the clinic does not reserve
+     * booked slots (ClinicSettings.reserveBookedSlots = false) existing appointments never make a slot unavailable.
      *
      * @param excludeAppointmentId appointment to ignore (the one being rescheduled), or null
      */
     public DayPlan plan(Doctor doctor, LocalDate date, int serviceMinutes, Long excludeAppointmentId) {
+        return plan(doctor, date, serviceMinutes, excludeAppointmentId, false);
+    }
+
+    /**
+     * @param showBookings mark slots holding an appointment as BOOKED even when slots are shared (admin calendar
+     *                     display only; never used for booking decisions)
+     */
+    public DayPlan plan(Doctor doctor, LocalDate date, int serviceMinutes, Long excludeAppointmentId, boolean showBookings) {
         ClinicSettings settings = settingsService.getSettings();
         LocalDateTime now = LocalDateTime.now(clock);
         List<DoctorBlockedDate> blocks = blockedDateRepository.findApplicable(doctor.getId(), date);
-        List<Appointment> appointments = appointmentRepository.findActiveForDoctorOnDate(doctor.getId(), date).stream()
+        Integer capacity = capacity(settings);
+        // Unlimited shared slots: bookings don't affect availability, so the public path skips the appointment query.
+        boolean checkBookings = capacity != null || showBookings;
+        List<Appointment> appointments = !checkBookings ? List.of()
+                : appointmentRepository.findActiveForDoctorOnDate(doctor.getId(), date).stream()
                 .filter(a -> excludeAppointmentId == null || !a.getId().equals(excludeAppointmentId))
                 .toList();
 
@@ -137,7 +163,9 @@ public class ScheduleEngine {
             Optional<Appointment> clash = appointments.stream()
                     .filter(a -> start.isBefore(a.getEndTime()) && end.isAfter(a.getAppointmentTime()))
                     .findFirst();
-            if (clash.isPresent()) {
+            boolean full = capacity != null && clash.isPresent()
+                    && peakBookings(appointments, start, end, h.getSlotDurationMinutes()) >= capacity;
+            if (clash.isPresent() && (full || showBookings)) {
                 reason = Reason.BOOKED;
                 apptId = clash.get().getId();
             } else if (blocks.stream().anyMatch(b -> b.overlaps(start, end))) {
@@ -175,6 +203,23 @@ public class ScheduleEngine {
             case BLOCKED -> throw new BusinessException("appointmentTime", "The doctor is not available at this time");
             case PAST -> throw new BusinessException("appointmentTime", "The selected time has already passed");
         };
+    }
+
+    /**
+     * Highest number of appointments sharing any one base slot inside [start, end). Checked per base slot so a
+     * longer appointment spanning two half-full slots is not counted as one full slot.
+     */
+    static long peakBookings(List<Appointment> appointments, LocalTime start, LocalTime end, int stepMinutes) {
+        long peak = 0;
+        for (int t = minutes(start); t < minutes(end); t += stepMinutes) {
+            LocalTime from = toTime(t);
+            LocalTime to = toTime(Math.min(t + stepMinutes, minutes(end)));
+            long count = appointments.stream()
+                    .filter(a -> from.isBefore(a.getEndTime()) && to.isAfter(a.getAppointmentTime()))
+                    .count();
+            peak = Math.max(peak, count);
+        }
+        return peak;
     }
 
     private static int minutes(LocalTime t) {

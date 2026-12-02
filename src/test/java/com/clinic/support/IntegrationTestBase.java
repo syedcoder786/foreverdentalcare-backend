@@ -59,6 +59,8 @@ public abstract class IntegrationTestBase {
         jdbcTemplate.update("UPDATE services SET active = TRUE");
         jdbcTemplate.update("UPDATE doctors SET active = TRUE");
         jdbcTemplate.update("UPDATE specialties SET active = TRUE");
+        // Most scheduling tests cover the one-patient-per-slot rule; shared-slot tests switch it off themselves.
+        jdbcTemplate.update("UPDATE clinic_settings SET reserve_booked_slots = TRUE");
         rateLimiter.reset();
     }
 

@@ -105,8 +105,8 @@ public class Appointment {
     private Instant paymentExpiresAt;
 
     /**
-     * TRUE while the appointment occupies its slot, NULL when cancelled. Backed by the unique
-     * constraint (appointment_date, appointment_time, slot_active) which prevents double booking.
+     * TRUE while the appointment occupies its slot, NULL when cancelled. (Its unique constraint was dropped in V20:
+     * slots may be shared, and one-patient-per-slot is now an optional rule enforced in AppointmentService.)
      */
     @Setter(AccessLevel.NONE)
     @Column(name = "slot_active")

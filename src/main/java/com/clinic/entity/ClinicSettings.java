@@ -64,6 +64,17 @@ public class ClinicSettings {
     @Column(name = "booking_window_days", nullable = false)
     private Integer bookingWindowDays;
 
+    /**
+     * true: a booked slot is reserved for that patient (one appointment per doctor/time).
+     * false (default): slots stay open after booking, so many patients can choose the same time.
+     */
+    @Column(name = "reserve_booked_slots", nullable = false)
+    private boolean reserveBookedSlots;
+
+    /** With shared slots: most patients one doctor can have in the same slot. null = no limit. */
+    @Column(name = "max_bookings_per_slot")
+    private Integer maxBookingsPerSlot;
+
     // ---- Branding, header and footer (editable in Admin -> Clinic settings) ----
     @Column(name = "logo_url", length = 500)
     private String logoUrl;

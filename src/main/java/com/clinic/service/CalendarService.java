@@ -56,7 +56,8 @@ public class CalendarService {
         return new DayAvailability(doctorId, date, plan.open(), plan.closedReason(),
                 h.map(WorkingHours::getStartTime).orElse(null), h.map(WorkingHours::getEndTime).orElse(null),
                 h.map(WorkingHours::getBreakStartTime).orElse(null), h.map(WorkingHours::getBreakEndTime).orElse(null),
-                h.map(WorkingHours::getSlotDurationMinutes).orElse(null), plan.appointmentMinutes(), slots);
+                h.map(WorkingHours::getSlotDurationMinutes).orElse(null), plan.appointmentMinutes(), slots,
+                engine.slotCapacity() != null);
     }
 
     /** Public: only the bookable slots. */
@@ -71,7 +72,7 @@ public class CalendarService {
         Doctor doctor = doctorRepository.findById(doctorId).orElseThrow(() -> new ResourceNotFoundException("Doctor", doctorId));
         Optional<WorkingHours> h = engine.hoursFor(doctor, date);
         int slot = h.map(WorkingHours::getSlotDurationMinutes).orElse(30);
-        ScheduleEngine.DayPlan plan = engine.plan(doctor, date, slot, null);
+        ScheduleEngine.DayPlan plan = engine.plan(doctor, date, slot, null, true);
         List<AdminSlot> slots = plan.candidates().stream()
                 .map(c -> new AdminSlot(c.start(), c.end(), SlotStatus.valueOf(c.reason().name()), c.appointmentId()))
                 .toList();

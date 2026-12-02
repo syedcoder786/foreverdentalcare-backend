@@ -40,6 +40,24 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
                           @Param("end") LocalTime end,
                           @Param("excludeId") long excludeId);
 
+    /**
+     * The patient's (by normalised phone) non-cancelled appointments intersecting [start, end) on that date, with any
+     * doctor: one person can't attend two appointments at once. Pass excludeId = -1 when not rescheduling.
+     */
+    @Query("""
+            select a from Appointment a join fetch a.doctor
+            where a.patient.phone = :phone and a.appointmentDate = :date
+              and a.status <> com.clinic.enums.AppointmentStatus.CANCELLED
+              and a.appointmentTime < :end and a.endTime > :start
+              and a.id <> :excludeId
+            order by a.appointmentTime
+            """)
+    List<Appointment> findPatientOverlaps(@Param("phone") String phone,
+                                          @Param("date") LocalDate date,
+                                          @Param("start") LocalTime start,
+                                          @Param("end") LocalTime end,
+                                          @Param("excludeId") long excludeId);
+
     /** Slot-reserving (pending/confirmed/completed) appointments of one doctor on one date. */
     @Query("""
             select a from Appointment a

@@ -82,12 +82,12 @@ class AppointmentRepositoryTest {
         assertThat(dentist.isCredentialsVerified()).isFalse();
     }
 
+    /** Shared slots (V20): the database allows it; one-patient-per-slot is an optional rule in AppointmentService. */
     @Test
-    void sameDoctorCannotHaveTwoActiveAppointmentsStartingTogether() {
+    void sameDoctorMayHaveTwoActiveAppointmentsStartingTogether() {
         appointmentRepository.saveAndFlush(appointment(dentist, TEN, LocalTime.of(10, 30), AppointmentStatus.CONFIRMED));
-        assertThatThrownBy(() -> appointmentRepository.saveAndFlush(
-                appointment(dentist, TEN, LocalTime.of(10, 30), AppointmentStatus.CONFIRMED)))
-                .isInstanceOf(DataIntegrityViolationException.class);
+        Appointment second = appointmentRepository.saveAndFlush(appointment(dentist, TEN, LocalTime.of(10, 30), AppointmentStatus.CONFIRMED));
+        assertThat(second.getId()).isNotNull();
     }
 
     @Test

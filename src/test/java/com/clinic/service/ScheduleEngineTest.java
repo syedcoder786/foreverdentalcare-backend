@@ -48,6 +48,7 @@ class ScheduleEngineTest {
         engine = new ScheduleEngine(appointmentRepository, blockedRepository, settingsService, CLOCK);
         ClinicSettings settings = new ClinicSettings();
         settings.setBookingWindowDays(30);
+        settings.setReserveBookedSlots(true);
         when(settingsService.getSettings()).thenReturn(settings);
         when(appointmentRepository.findActiveForDoctorOnDate(anyLong(), any())).thenReturn(List.of());
         when(blockedRepository.findApplicable(anyLong(), any())).thenReturn(List.of());
@@ -117,6 +118,49 @@ class ScheduleEngineTest {
                 .isInstanceOf(SlotUnavailableException.class);
         // Rescheduling the same appointment ignores its own current reservation.
         assertThat(engine.requireBookable(doctor, THURSDAY, LocalTime.of(17, 0), 30, 99L)).isEqualTo(LocalTime.of(17, 30));
+    }
+
+    @Test
+    void sharedSlotsStayAvailableWhenBooked() {
+        settingsService.getSettings().setReserveBookedSlots(false);
+        Appointment existing = new Appointment();
+        existing.setId(99L);
+        existing.setAppointmentTime(LocalTime.of(16, 30));
+        existing.setEndTime(LocalTime.of(17, 30));
+        existing.changeStatus(AppointmentStatus.CONFIRMED);
+        when(appointmentRepository.findActiveForDoctorOnDate(7L, THURSDAY)).thenReturn(List.of(existing));
+
+        assertThat(available(THURSDAY, 30)).contains(LocalTime.of(16, 30), LocalTime.of(17, 0));
+        assertThat(engine.requireBookable(doctor, THURSDAY, LocalTime.of(16, 30), 30, null)).isEqualTo(LocalTime.of(17, 0));
+        // The admin calendar still shows which slots hold an appointment.
+        assertThat(engine.plan(doctor, THURSDAY, 30, null, true).candidates().stream()
+                .filter(c -> c.start().equals(LocalTime.of(16, 30))).findFirst().orElseThrow().reason())
+                .isEqualTo(ScheduleEngine.Reason.BOOKED);
+    }
+
+    @Test
+    void sharedSlotsCloseWhenTheCapIsReached() {
+        settingsService.getSettings().setReserveBookedSlots(false);
+        settingsService.getSettings().setMaxBookingsPerSlot(2);
+        when(appointmentRepository.findActiveForDoctorOnDate(7L, THURSDAY)).thenReturn(List.of(
+                booked(1L, 16, 30, 17, 0), booked(2L, 16, 30, 17, 0), booked(3L, 17, 0, 17, 30)));
+
+        // 16:30 has 2 of 2 (full); 17:00 has 1 of 2 (still open).
+        assertThat(available(THURSDAY, 30)).doesNotContain(LocalTime.of(16, 30)).contains(LocalTime.of(16, 0), LocalTime.of(17, 0));
+        assertThatThrownBy(() -> engine.requireBookable(doctor, THURSDAY, LocalTime.of(16, 30), 30, null))
+                .isInstanceOf(SlotUnavailableException.class);
+        assertThat(engine.requireBookable(doctor, THURSDAY, LocalTime.of(17, 0), 30, null)).isEqualTo(LocalTime.of(17, 30));
+        // Rescheduling one of the 16:30 patients within 16:30 frees its own place.
+        assertThat(engine.requireBookable(doctor, THURSDAY, LocalTime.of(16, 30), 30, 1L)).isEqualTo(LocalTime.of(17, 0));
+    }
+
+    private static Appointment booked(long id, int sh, int sm, int eh, int em) {
+        Appointment a = new Appointment();
+        a.setId(id);
+        a.setAppointmentTime(LocalTime.of(sh, sm));
+        a.setEndTime(LocalTime.of(eh, em));
+        a.changeStatus(AppointmentStatus.CONFIRMED);
+        return a;
     }
 
     @Test

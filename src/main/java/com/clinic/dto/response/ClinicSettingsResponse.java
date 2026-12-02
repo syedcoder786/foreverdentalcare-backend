@@ -34,6 +34,8 @@ public record ClinicSettingsResponse(
         String googleReviewsUrl,
         String mapLinkUrl,
         Integer firstVisitDiscountPercent,
-        boolean firstVisitOfferEnabled
+        boolean firstVisitOfferEnabled,
+        boolean reserveBookedSlots,
+        Integer maxBookingsPerSlot
 ) {
 }

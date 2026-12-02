@@ -67,6 +67,40 @@ class PublicBookingIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void sharedSlotsAcceptManyPatientsAndStayAvailable() throws Exception {
+        jdbcTemplate.update("UPDATE clinic_settings SET reserve_booked_slots = FALSE");
+        LocalDate day = nextWorkingDay();
+        assertThat(postJson("/api/public/appointments", bookingPayload(day, "11:00")).getResponse().getStatus()).isEqualTo(201);
+        Map<String, Object> second = bookingPayload(day, "11:00");
+        second.put("phone", "+91 90000 11111");
+        assertThat(postJson("/api/public/appointments", second).getResponse().getStatus()).isEqualTo(201);
+
+        MvcResult result = mockMvc.perform(get("/api/public/doctors/{id}/availability", dentistId()).param("date", day.toString())).andReturn();
+        boolean elevenAvailable = false;
+        for (JsonNode s : json(result).path("data").path("slots")) {
+            if (s.path("time").asText().equals("11:00")) {
+                elevenAvailable = s.path("available").asBoolean();
+            }
+        }
+        assertThat(elevenAvailable).isTrue();
+    }
+
+    @Test
+    void samePatientCannotBookTheSameTimeTwice() throws Exception {
+        jdbcTemplate.update("UPDATE clinic_settings SET reserve_booked_slots = FALSE");
+        LocalDate day = nextWorkingDay();
+        assertThat(postJson("/api/public/appointments", bookingPayload(day, "11:00")).getResponse().getStatus()).isEqualTo(201);
+
+        MvcResult again = postJson("/api/public/appointments", bookingPayload(day, "11:00"));
+        assertThat(again.getResponse().getStatus()).isEqualTo(422);
+        assertThat(json(again).path("message").asText()).startsWith("You already have an appointment with");
+        assertThat(json(again).path("errors").has("appointmentTime")).isTrue();
+
+        // A different time the same day is fine.
+        assertThat(postJson("/api/public/appointments", bookingPayload(day, "12:00")).getResponse().getStatus()).isEqualTo(201);
+    }
+
+    @Test
     void availabilityReflectsBookedSlot() throws Exception {
         LocalDate day = nextWorkingDay();
         postJson("/api/public/appointments", bookingPayload(day, "10:30"));

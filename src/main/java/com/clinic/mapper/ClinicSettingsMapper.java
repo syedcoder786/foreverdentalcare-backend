@@ -45,7 +45,9 @@ public class ClinicSettingsMapper {
                 s.getGoogleReviewsUrl(),
                 s.getMapLinkUrl(),
                 s.getFirstVisitDiscountPercent(),
-                s.isFirstVisitOfferEnabled());
+                s.isFirstVisitOfferEnabled(),
+                s.isReserveBookedSlots(),
+                s.getMaxBookingsPerSlot());
     }
 
     public void apply(ClinicSettingsRequest r, ClinicSettings target) {
@@ -77,5 +79,10 @@ public class ClinicSettingsMapper {
         if (r.firstVisitOfferEnabled() != null) {
             target.setFirstVisitOfferEnabled(r.firstVisitOfferEnabled());
         }
+        if (r.reserveBookedSlots() != null) {
+            target.setReserveBookedSlots(r.reserveBookedSlots());
+        }
+        // The admin form always sends this field; blank (null) means no limit.
+        target.setMaxBookingsPerSlot(r.maxBookingsPerSlot());
     }
 }

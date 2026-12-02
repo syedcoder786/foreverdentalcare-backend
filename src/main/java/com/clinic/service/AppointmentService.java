@@ -36,22 +36,24 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Appointment business logic. Every appointment belongs to exactly one doctor's calendar.
  * <p>
- * Conflict prevention (per doctor, never clinic-wide):
- * <ol>
- *   <li>The doctor's row is locked ({@code SELECT ... FOR UPDATE}) for the transaction, so concurrent bookings/reschedules
- *       for the <em>same</em> doctor run one after another; other doctors are unaffected.</li>
- *   <li>Under that lock, {@link ScheduleEngine#requireBookable} checks working hours, breaks, blocked time and
- *       time-range overlap with the doctor's non-cancelled appointments.</li>
- *   <li>Database backstops: a UNIQUE (doctor, date, start, slot_active) constraint everywhere, plus a PostgreSQL
- *       exclusion constraint rejecting any overlapping range for the same doctor. A violation becomes HTTP 409.</li>
- * </ol>
- * Cancelled appointments release their time (slot_active = NULL, excluded from overlap checks); rescheduling moves the
- * appointment's range, which releases the old time in the same transaction.
+ * Slot sharing is a clinic setting (Admin -> Settings -> "Reserve slot once booked"):
+ * <ul>
+ *   <li>Off (default): booked slots stay open; many patients may book the same doctor/time.</li>
+ *   <li>On: one patient per slot. The doctor's row is locked ({@code SELECT ... FOR UPDATE}) for the transaction, so
+ *       concurrent bookings/reschedules for the <em>same</em> doctor run one after another, and under that lock
+ *       {@link ScheduleEngine#requireBookable} rejects any time-range overlap with the doctor's non-cancelled
+ *       appointments (HTTP 409). Other doctors are unaffected.</li>
+ * </ul>
+ * Either way requireBookable checks working hours, breaks and blocked time. (The old database-level slot constraints
+ * were dropped in V20 so the setting can be switched freely.) Rescheduling moves the appointment's range, which
+ * releases the old time in the same transaction.
  */
 @Slf4j
 @Service
@@ -160,6 +162,7 @@ public class AppointmentService {
         }
 
         LocalTime end = scheduleEngine.requireBookable(doctor, date, time, service.getEstimatedDuration(), null);
+        requireNoPatientOverlap(ValidationPatterns.normalizePhone(phone), date, time, end, null);
 
         Appointment appointment = new Appointment();
         appointment.setPatient(upsertPatient(fullName, phone, email));
@@ -272,6 +275,8 @@ public class AppointmentService {
                 .orElseThrow(() -> new ResourceNotFoundException("Doctor", appointment.getDoctor().getId()));
         LocalTime end = scheduleEngine.requireBookable(doctor, request.appointmentDate(), request.appointmentTime(),
                 appointment.getService().getEstimatedDuration(), appointment.getId());
+        requireNoPatientOverlap(appointment.getPatient().getPhone(), request.appointmentDate(),
+                request.appointmentTime(), end, appointment.getId());
         String previous = appointment.getAppointmentDate() + " " + appointment.getAppointmentTime();
         // A discount already given is honoured; moving into a running offer's dates earns it (when offers apply).
         boolean offersAllowed = appointment.getPaymentMethod() == PaymentMethod.ONLINE
@@ -286,6 +291,30 @@ public class AppointmentService {
         audit.record("RESCHEDULE", "Appointment", id, previous + " -> " + saved.getAppointmentDate() + " " + saved.getAppointmentTime());
         events.publishEvent(new AppointmentMessageEvent(id, TemplatePurpose.APPOINTMENT_RESCHEDULED));
         return mapper.toResponse(saved);
+    }
+
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
+    private static final DateTimeFormatter CLOCK_TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
+
+    /**
+     * One person can't be in two appointments at once: rejects a booking/reschedule that overlaps another active
+     * appointment of the same patient (same phone) on that date, with any doctor. Matters now that slots can be
+     * shared, where nothing else stops the same patient booking the same time twice.
+     */
+    private void requireNoPatientOverlap(String phone, LocalDate date, LocalTime start, LocalTime end, Long excludeId) {
+        List<Appointment> overlaps = appointmentRepository.findPatientOverlaps(phone, date, start, end,
+                excludeId == null ? -1L : excludeId);
+        if (overlaps.isEmpty()) {
+            return;
+        }
+        Appointment existing = overlaps.getFirst();
+        String when = DAY.format(existing.getAppointmentDate()) + " at " + CLOCK_TIME.format(existing.getAppointmentTime());
+        String message = existing.getStatus() == AppointmentStatus.PAYMENT_PENDING
+                ? "You already have an appointment with " + existing.getDoctor().getFullName() + " on " + when
+                  + " that is awaiting payment. Complete or cancel it from your profile, or choose a different time."
+                : "You already have an appointment with " + existing.getDoctor().getFullName() + " on " + when
+                  + ". Please choose a different time.";
+        throw new BusinessException("appointmentTime", message);
     }
 
     private Appointment load(Long id) {

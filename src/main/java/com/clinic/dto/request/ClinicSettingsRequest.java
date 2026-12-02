@@ -83,6 +83,14 @@ public record ClinicSettingsRequest(
         Integer firstVisitDiscountPercent,
 
         /** null keeps the current value (older clients that don't send it). */
-        Boolean firstVisitOfferEnabled
+        Boolean firstVisitOfferEnabled,
+
+        /** One patient per slot (true) or slots stay open after booking (false). null keeps the current value. */
+        Boolean reserveBookedSlots,
+
+        /** Patients allowed in one slot while slots are shared; null = no limit. Ignored while slots are reserved. */
+        @Min(value = 1, message = "Patients per slot must be at least 1")
+        @Max(value = 100, message = "Patients per slot must be at most 100")
+        Integer maxBookingsPerSlot
 ) {
 }
