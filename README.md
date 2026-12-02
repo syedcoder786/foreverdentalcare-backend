@@ -1,4 +1,4 @@
-# Forever Dental Care: Website & Appointment Management
+# Forever Dental And Health Care: Website & Appointment Management
 
 A dental clinic website with online appointment requests and an admin dashboard. It is a modular monolith with two parts:
 

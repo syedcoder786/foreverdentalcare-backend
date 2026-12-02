@@ -11,6 +11,6 @@ public class HelloController {
     @GetMapping(value = "/api/public/hello", produces = MediaType.TEXT_HTML_VALUE)
     public String hello() {
         return "<!doctype html><html><head><title>Hello World</title></head>"
-                + "<body><h1>Hello World</h1><p>Forever Dental Care backend is running.</p></body></html>";
+                + "<body><h1>Hello World</h1><p>Forever Dental And Health Care backend is running.</p></body></html>";
     }
 }
