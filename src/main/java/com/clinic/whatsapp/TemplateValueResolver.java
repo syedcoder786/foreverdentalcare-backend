@@ -17,8 +17,10 @@ import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.time.format.TextStyle;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 
 /** Turns a template's placeholder mapping into the actual values for one patient / appointment. */
 @Component
@@ -107,8 +109,26 @@ public class TemplateValueResolver {
             case CLINIC_NAME -> clinic.getClinicName();
             case CLINIC_PHONE -> clinic.getPhone();
             case CLINIC_ADDRESS -> clinic.getAddress();
+            case MAP_LINK -> clinic.getMapLinkUrl();
+            case CLINIC_HOURS -> clinicHours(clinic);
             case CUSTOM_TEXT -> p.text();
         };
         return value == null || value.isBlank() ? "-" : value.trim();
+    }
+
+    private static String clinicHours(ClinicSettings clinic) {
+        if (clinic.getOpeningTime() == null || clinic.getClosingTime() == null) return "-";
+
+        String range = TIME.format(clinic.getOpeningTime()) + " – " + TIME.format(clinic.getClosingTime());
+        if (clinic.getBreakStartTime() != null && clinic.getBreakEndTime() != null) {
+            range += " · Break " + TIME.format(clinic.getBreakStartTime()) + " – " + TIME.format(clinic.getBreakEndTime());
+        }
+
+        if (clinic.getWorkingDays() == null || clinic.getWorkingDays().isEmpty()) return range;
+        String days = clinic.getWorkingDays().stream()
+                .sorted()
+                .map(day -> day.getDisplayName(TextStyle.SHORT, Locale.ENGLISH))
+                .collect(Collectors.joining(", "));
+        return days + ": " + range;
     }
 }

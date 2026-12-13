@@ -20,6 +20,8 @@ public enum TemplateParamSource {
     CLINIC_NAME(false),
     CLINIC_PHONE(false),
     CLINIC_ADDRESS(false),
+    MAP_LINK(false),
+    CLINIC_HOURS(false),
     /** A fixed text typed by the admin (e.g. an offer, a coupon code or a link path). */
     CUSTOM_TEXT(false);
 
